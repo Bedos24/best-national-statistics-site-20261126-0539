@@ -3,26 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="NusaStat — Portal Statistik Indonesia: penduduk, ekonomi, harga, tenaga kerja, dan kesejahteraan dari rilis resmi BPS. Bekerja offline.">
+<meta name="description" content="NusaStat — Portal Statistik Indonesia: penduduk, ekonomi, harga, tenaga kerja, dan kesejahteraan Indonesia dari rilis resmi BPS. Statis dan bekerja offline.">
 <title>NusaStat — Portal Statistik Indonesia</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="#/"><span class="mark">◉</span> Nusa<span>Stat</span></a>
-    <button id="menu" aria-label="Buka menu">☰</button>
-    <nav aria-label="Navigasi utama"></nav>
-    <button id="theme" class="theme" aria-label="Ganti tema">🌙 Gelap</button>
+<header class="kepala">
+  <div class="pembungkus kepala-dalam">
+    <a class="logo" href="#/"><span class="tanda">◉</span> Nusa<em>Stat</em></a>
+    <button id="burger" type="button" aria-label="Buka menu">☰</button>
+    <nav id="navUtama" aria-label="Navigasi utama"></nav>
+    <button id="tema" class="tema" type="button" aria-label="Ganti tema">Gelap</button>
   </div>
 </header>
-<main class="wrap" id="view" aria-live="polite"></main>
-<footer>
-  <div class="wrap">
+<main class="pembungkus" id="tampilan" aria-live="polite"></main>
+<footer class="kaki">
+  <div class="pembungkus">
     <p><strong>NusaStat</strong> — Portal Statistik Indonesia. Situs independen, bukan situs resmi BPS.
-    Semua angka dikutip dari rilis publik resmi (BPS, Bank Indonesia, Kementerian Keuangan) dan tercantum
-    sumbernya di tiap indikator. <a href="#/metodologi">Metodologi &amp; sumber</a></p>
-    <p class="muted small">Data terakhir diperbarui 26 November 2026 · Situs statis, bekerja tanpa jaringan.</p>
+    Tiap angka dikutip dari rilis publik resmi (BPS, Bank Indonesia, Kementerian Keuangan); daftar lengkapnya
+    ada di halaman <a href="#/metodologi">Metodologi &amp; sumber</a>.</p>
+    <p class="redup kecil">Data terakhir diperbarui 26 November 2026 · Situs statis, bekerja tanpa jaringan.</p>
   </div>
 </footer>
 <script type="module" src="main.js"></script>

@@ -1,61 +1,125 @@
-// NusaStat — tiny SVG chart helpers. No libraries, no network.
+// NusaStat — gambar grafik SVG tanpa pustaka dan tanpa jaringan.
+// Titik masuk berupa pasangan [label, nilai] (lihat data.js).
+// Tiap pembuat grafik menerima deret titik dan mengembalikan satu string <svg>.
 
-function fmt(n, digits = 2) {
-  return Number(n).toLocaleString("id-ID", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+function tulisAngka(n, des = 2) {
+  return Number(n).toLocaleString("id-ID", {
+    maximumFractionDigits: des,
+    minimumFractionDigits: 0,
+  });
 }
 
-export function lineChart(points, opts = {}) {
-  const w = opts.width ?? 900, h = opts.height ?? 250;
-  const padL = 46, padR = 14, padT = 16, padB = 30;
-  const vals = points.map((p) => p.v);
-  let min = Math.min(...vals), max = Math.max(...vals);
-  if (min === max) { min -= 1; max += 1; }
-  const span = max - min;
-  min -= span * 0.12; max += span * 0.12;
-  const x = (i) => padL + (i * (w - padL - padR)) / Math.max(points.length - 1, 1);
-  const y = (v) => padT + (1 - (v - min) / (max - min)) * (h - padT - padB);
-  const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
-  const area = `${path} L${x(points.length - 1).toFixed(1)},${h - padB} L${x(0).toFixed(1)},${h - padB} Z`;
-  const grid = [0, 0.5, 1].map((t) => {
-    const gv = min + (max - min) * t;
-    return `<line x1="${padL}" y1="${y(gv)}" x2="${w - padR}" y2="${y(gv)}" class="grid"/><text x="${padL - 8}" y="${y(gv) + 4}" class="axis" text-anchor="end">${fmt(gv)}</text>`;
-  }).join("");
-  const dots = points.map((p, i) =>
-    `<circle cx="${x(i)}" cy="${y(p.v)}" r="4" class="dot"><title>${p.label ?? p.year}: ${fmt(p.v)}</title></circle>` +
-    `<text x="${x(i)}" y="${h - 10}" class="axis" text-anchor="middle">${p.label ?? p.year}</text>`).join("");
-  const labels = points.map((p, i) =>
-    `<text x="${x(i)}" y="${y(p.v) - 9}" class="vlab" text-anchor="middle">${fmt(p.v)}</text>`).join("");
-  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Grafik garis">${grid}<path d="${area}" class="area"/><path d="${path}" class="line" fill="none"/>${dots}${labels}</svg>`;
+// Bingkai kanvas yang dipakai grafik garis dan batang: lebar/tinggi,
+// ruang kiri untuk label sumbu, dan pemetaan nilai -> koordinat y.
+function bingkai(jumlah, lebar = 760, tinggi = 280) {
+  const kiri = 52, kanan = 16, atas = 22, bawah = 34;
+  const lebarIsi = lebar - kiri - kanan;
+  const tinggiIsi = tinggi - atas - bawah;
+  return {
+    lebar, tinggi, kiri, kanan, atas, bawah, lebarIsi, tinggiIsi,
+    posisiX(i) {
+      if (jumlah <= 1) return kiri + lebarIsi / 2;
+      return kiri + (i * lebarIsi) / (jumlah - 1);
+    },
+  };
 }
 
-export function barChart(points, opts = {}) {
-  const w = opts.width ?? 900, h = opts.height ?? 250;
-  const padL = 46, padR = 14, padT = 22, padB = 30;
-  const vals = points.map((p) => p.v);
-  const lo = Math.min(0, ...vals), hi = Math.max(...vals);
-  const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
-  const slot = (w - padL - padR) / points.length;
-  const bw = Math.min(44, slot * 0.6);
-  const bars = points.map((p, i) => {
-    const cx = padL + slot * i + slot / 2;
-    const neg = p.v < 0;
-    return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y(Math.max(p.v, 0)).toFixed(1)}" width="${bw}" height="${Math.abs(y(p.v) - y(0)).toFixed(1)}" class="${neg ? "bar neg" : "bar"}"><title>${p.label ?? p.year}: ${fmt(p.v)}%</title></rect>` +
-      `<text x="${cx}" y="${y(p.v) - 7}" class="vlab" text-anchor="middle">${fmt(p.v)}</text>` +
-      `<text x="${cx}" y="${h - 10}" class="axis" text-anchor="middle">${p.label ?? p.year}</text>`;
-  }).join("");
-  const zero = `<line x1="${padL}" y1="${y(0)}" x2="${w - padR}" y2="${y(0)}" class="zero"/>`;
-  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Grafik batang">${zero}${bars}</svg>`;
+function garisKisi(b, bawahNilai, atasNilai, hitungY) {
+  const keluar = [];
+  for (let k = 0; k <= 4; k++) {
+    const nilai = bawahNilai + ((atasNilai - bawahNilai) * k) / 4;
+    const y = hitungY(nilai);
+    keluar.push(
+      `<line x1="${b.kiri}" y1="${y.toFixed(1)}" x2="${b.lebar - b.kanan}" y2="${y.toFixed(1)}" class="kisi"/>` +
+      `<text x="${b.kiri - 9}" y="${(y + 4).toFixed(1)}" class="sumbu" text-anchor="end">${tulisAngka(nilai)}</text>`,
+    );
+  }
+  return keluar.join("");
 }
 
-export function hbarChart(rows, opts = {}) {
-  const w = opts.width ?? 640, rowH = 34, h = rowH * rows.length + 16;
-  const max = Math.max(...rows.map((r) => r.v));
-  const bars = rows.map((r, i) => {
-    const y = 8 + i * rowH;
-    const bw = (r.v / max) * (w - 190);
-    return `<text x="0" y="${y + 15}" class="axis">${r.label}</text>` +
-      `<rect x="150" y="${y}" width="${Math.max(bw, 2)}" height="20" rx="4" class="bar"><title>${r.label}: ${fmt(r.v)}${opts.suffix ?? "%"}</title></rect>` +
-      `<text x="${150 + Math.max(bw, 2) + 8}" y="${y + 15}" class="vlab">${fmt(r.v)}${opts.suffix ?? "%"}</text>`;
+export function grafikGaris(titik, pilihan = {}) {
+  const b = bingkai(titik.length, pilihan.lebar, pilihan.tinggi);
+  const nilaiSemua = titik.map(([, nilai]) => nilai);
+  let bawah = Math.min(...nilaiSemua);
+  let atas = Math.max(...nilaiSemua);
+  if (bawah === atas) { bawah -= 1; atas += 1; }
+  const rentang = atas - bawah;
+  bawah -= rentang * 0.12;
+  atas += rentang * 0.12;
+  const hitungY = (nilai) =>
+    b.atas + (1 - (nilai - bawah) / (atas - bawah)) * b.tinggiIsi;
+
+  let jalur = "";
+  let isi = "";
+  titik.forEach(([, nilai], i) => {
+    const x = b.posisiX(i).toFixed(1);
+    const y = hitungY(nilai).toFixed(1);
+    jalur += `${i === 0 ? "M" : "L"}${x},${y} `;
+  });
+  jalur = jalur.trim();
+  isi = `${jalur} L${b.posisiX(titik.length - 1).toFixed(1)},${b.tinggi - b.bawah} ` +
+    `L${b.posisiX(0).toFixed(1)},${b.tinggi - b.bawah} Z`;
+
+  const penanda = titik.map(([label, nilai], i) => {
+    const x = b.posisiX(i);
+    const y = hitungY(nilai);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" class="titik">` +
+      `<title>${label}: ${tulisAngka(nilai)}</title></circle>` +
+      `<text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" class="nilai" text-anchor="middle">${tulisAngka(nilai)}</text>` +
+      `<text x="${x.toFixed(1)}" y="${b.tinggi - 12}" class="sumbu" text-anchor="middle">${label}</text>`;
   }).join("");
-  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Grafik batang horizontal">${bars}</svg>`;
+
+  return `<svg viewBox="0 0 ${b.lebar} ${b.tinggi}" class="grafik" role="img" aria-label="Grafik garis">` +
+    garisKisi(b, bawah, atas, hitungY) +
+    `<path d="${isi}" class="area"/>` +
+    `<path d="${jalur}" class="garis" fill="none"/>${penanda}</svg>`;
+}
+
+export function grafikBatang(titik, pilihan = {}) {
+  const b = bingkai(titik.length, pilihan.lebar, pilihan.tinggi);
+  const nilaiSemua = titik.map(([, nilai]) => nilai);
+  const bawah = Math.min(0, ...nilaiSemua);
+  const atas = Math.max(...nilaiSemua);
+  const hitungY = (nilai) =>
+    b.atas + (1 - (nilai - bawah) / (atas - bawah)) * b.tinggiIsi;
+
+  const lebarSlot = b.lebarIsi / titik.length;
+  const lebarBatang = Math.min(46, lebarSlot * 0.58);
+  const batang = titik.map(([label, nilai], i) => {
+    const tengah = b.kiri + lebarSlot * i + lebarSlot / 2;
+    const atasBatang = hitungY(Math.max(nilai, 0));
+    const tinggiBatang = Math.abs(hitungY(nilai) - hitungY(0));
+    const negatif = nilai < 0;
+    return `<rect x="${(tengah - lebarBatang / 2).toFixed(1)}" y="${atasBatang.toFixed(1)}" ` +
+      `width="${lebarBatang.toFixed(1)}" height="${tinggiBatang.toFixed(1)}" class="${negatif ? "batang negatif" : "batang"}">` +
+      `<title>${label}: ${tulisAngka(nilai)}%</title></rect>` +
+      `<text x="${tengah.toFixed(1)}" y="${(hitungY(nilai) - 8).toFixed(1)}" class="nilai" text-anchor="middle">${tulisAngka(nilai)}</text>` +
+      `<text x="${tengah.toFixed(1)}" y="${b.tinggi - 12}" class="sumbu" text-anchor="middle">${label}</text>`;
+  }).join("");
+
+  return `<svg viewBox="0 0 ${b.lebar} ${b.tinggi}" class="grafik" role="img" aria-label="Grafik batang">` +
+    garisKisi(b, bawah, atas, hitungY) +
+    `<line x1="${b.kiri}" y1="${hitungY(0).toFixed(1)}" x2="${b.lebar - b.kanan}" y2="${hitungY(0).toFixed(1)}" class="nol"/>` +
+    batang + `</svg>`;
+}
+
+export function grafikBatangDatar(pasangan, pilihan = {}) {
+  const lebar = pilihan.lebar ?? 660;
+  const tinggiBaris = 36;
+  const tinggi = tinggiBaris * pasangan.length + 18;
+  const akhiran = pilihan.akhiran ?? "%";
+  const terbesar = Math.max(...pasangan.map(([, nilai]) => nilai));
+  const lebarMaks = lebar - 200;
+  // Label dibatasi 24 karakter supaya tidak menabrak batang; label lengkap
+  // tetap tersedia lewat <title> saat penunjuk diarahkan ke batang/label.
+  const singkat = (teks) => teks.length > 24 ? teks.slice(0, 23) + "…" : teks;
+  const baris = pasangan.map(([label, nilai], i) => {
+    const y = 9 + i * tinggiBaris;
+    const lebarIsi = Math.max((nilai / terbesar) * lebarMaks, 3);
+    return `<text x="0" y="${y + 16}" class="sumbu"><title>${label}</title>${singkat(label)}</text>` +
+      `<rect x="155" y="${y}" width="${lebarIsi.toFixed(1)}" height="21" rx="5" class="batang">` +
+      `<title>${label}: ${tulisAngka(nilai)}${akhiran}</title></rect>` +
+      `<text x="${(155 + lebarIsi + 9).toFixed(1)}" y="${y + 16}" class="nilai">${tulisAngka(nilai)}${akhiran}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${lebar} ${tinggi}" class="grafik" role="img" aria-label="Grafik batang mendatar">${baris}</svg>`;
 }

@@ -1,106 +1,142 @@
-// NusaStat — router + interactions. Static site, no network.
-import { ROUTES } from "./views.js";
-import { SERIES } from "./data.js";
-import { lineChart, barChart } from "./charts.js";
+// NusaStat — perute hash dan pengikat kendali. Situs statis, tanpa jaringan.
+// Semua render halaman lewat HALAMAN (views.js); kendali hidup diikat di sini
+// lewat satu pendengar klik pada #tampilan, bukan banyak pendengar per tombol.
+import { HALAMAN, barisProvinsi, barisData } from "./views.js";
+import { cariIndikator, semuaBaris } from "./data.js";
+import { grafikGaris, grafikBatang } from "./charts.js";
 
-const view = document.getElementById("view");
-const NAV = [
-  ["", "Beranda"], ["penduduk", "Penduduk"], ["ekonomi", "Ekonomi"], ["harga", "Harga"],
-  ["tenaga-kerja", "Tenaga Kerja"], ["kesejahteraan", "Kesejahteraan"],
-  ["daerah", "Daerah"], ["data", "Data"], ["metodologi", "Sumber"],
+const tampilan = document.getElementById("tampilan");
+const navUtama = document.getElementById("navUtama");
+const tombolTema = document.getElementById("tema");
+const tombolBurger = document.getElementById("burger");
+
+const TAUTAN = [
+  ["", "Beranda"],
+  ["penduduk", "Penduduk"],
+  ["ekonomi", "Ekonomi"],
+  ["harga", "Harga"],
+  ["tenaga-kerja", "Tenaga Kerja"],
+  ["kesejahteraan", "Kesejahteraan"],
+  ["daerah", "Daerah"],
+  ["data", "Data"],
+  ["metodologi", "Sumber"],
 ];
 
-function render() {
-  const route = (location.hash.replace(/^#\/?/, "") || "").split("/")[0];
-  const fn = ROUTES[route] ?? ROUTES[""];
-  view.innerHTML = fn();
-  document.querySelectorAll("nav a").forEach((a) =>
-    a.classList.toggle("on", a.dataset.r === route));
-  document.title = "NusaStat — " + (NAV.find(([r]) => r === route)?.[1] ?? "Beranda") + " | Portal Statistik Indonesia";
+navUtama.innerHTML = TAUTAN.map(([rute, label]) =>
+  `<a data-rute="${rute}" href="#/${rute}">${label}</a>`).join("");
+
+// Keadaan pengurutan tabel provinsi: kunci kolom + arah. Awalnya penduduk
+// terbanyak di atas, seperti urutan aslinya.
+let kunciUrut = "penduduk";
+let urutNaik = false;
+
+function ruteAktif() {
+  return (location.hash.replace(/^#\/?/, "") || "").split("/")[0];
+}
+
+function tampilkan() {
+  const rute = ruteAktif();
+  const gambar = HALAMAN[rute] ?? HALAMAN[""];
+  tampilan.innerHTML = gambar();
+  navUtama.querySelectorAll("a").forEach((tautan) =>
+    tautan.classList.toggle("aktif", tautan.dataset.rute === rute));
+  const label = TAUTAN.find(([r]) => r === rute)?.[1] ?? "Beranda";
+  document.title = `NusaStat — ${label} | Portal Statistik Indonesia`;
   window.scrollTo(0, 0);
-  wire();
+  kunciUrut = "penduduk";
+  urutNaik = false;
 }
 
-function wire() {
-  // Chart range toggles: re-slice the series and re-render the SVG.
-  document.querySelectorAll(".range").forEach((box) => {
-    box.addEventListener("click", (e) => {
-      const btn = e.target.closest("button");
-      if (!btn) return;
-      box.querySelectorAll("button").forEach((b) => b.classList.remove("on"));
-      btn.classList.add("on");
-      const wrap = box.closest(".panel").querySelector(".chart-wrap");
-      const s = SERIES[wrap.dataset.chart];
-      const n = Number(btn.dataset.n);
-      const pts = n === 0 ? s.values : s.values.slice(-n);
-      wrap.innerHTML = wrap.dataset.kind === "line" ? lineChart(pts) : barChart(pts);
-    });
+// Satu pendengar klik untuk semua kendali di dalam halaman yang dirender.
+tampilan.addEventListener("click", (kejadian) => {
+  const tombolRentang = kejadian.target.closest(".rentang button");
+  if (tombolRentang) {
+    const kelompok = tombolRentang.closest(".rentang");
+    kelompok.querySelectorAll("button").forEach((b) => b.classList.remove("aktif"));
+    tombolRentang.classList.add("aktif");
+    const bungkus = kelompok.closest(".kartu").querySelector(".grafik-bungkus");
+    const rek = cariIndikator(bungkus.dataset.kode);
+    const jumlah = Number(tombolRentang.dataset.jumlah);
+    const titik = jumlah === 0 ? rek.titik : rek.titik.slice(-jumlah);
+    bungkus.innerHTML = bungkus.dataset.jenis === "garis"
+      ? grafikGaris(titik)
+      : grafikBatang(titik);
+    return;
+  }
+
+  const kepalaKolom = kejadian.target.closest("#tabelProv th");
+  if (kepalaKolom) {
+    const kunci = kepalaKolom.dataset.kunci;
+    if (kunci === kunciUrut) {
+      urutNaik = !urutNaik;
+    } else {
+      kunciUrut = kunci;
+      urutNaik = kunci === "nama";
+    }
+    document.querySelector("#tabelProv tbody").innerHTML =
+      barisProvinsi(kunciUrut, urutNaik);
+    return;
+  }
+
+  if (kejadian.target.closest("#unduh")) {
+    unduhCsv();
+  }
+});
+
+// Filter penjelajah data: tiap ketikan menyaring ulang baris dari data.js
+// (bukan menyembunyikan baris DOM) dan memperbarui penghitung baris.
+tampilan.addEventListener("input", (kejadian) => {
+  if (kejadian.target.id !== "cari") return;
+  const kata = kejadian.target.value;
+  document.querySelector("#tabelData tbody").innerHTML = barisData(kata);
+  const terhitung = document.querySelectorAll("#tabelData tbody tr").length;
+  document.getElementById("jumlah").textContent = terhitung;
+});
+
+function unduhCsv() {
+  const kata = document.getElementById("cari").value;
+  const kataKecil = kata.toLowerCase().split(/\s+/).filter(Boolean);
+  const terpilih = semuaBaris().filter((baris) => {
+    if (kataKecil.length === 0) return true;
+    const teks = baris.map((sel) => String(sel)).join(" ").toLowerCase();
+    return kataKecil.every((k) => teks.includes(k));
   });
-  // Sortable province table.
-  const tbl = document.getElementById("provTable");
-  if (tbl) {
-    tbl.querySelectorAll("th").forEach((th) => th.addEventListener("click", () => {
-      const k = th.dataset.k;
-      const rows = [...tbl.querySelector("tbody").rows];
-      const idx = [...th.parentNode.children].indexOf(th);
-      const num = k !== "name";
-      const asc = th.dataset.asc !== "1";
-      rows.sort((a, b) => {
-        const av = a.cells[idx].textContent.replace(/[^\d,.-]/g, "").replace(",", ".");
-        const bv = b.cells[idx].textContent.replace(/[^\d,.-]/g, "").replace(",", ".");
-        return asc ? (num ? av - bv : a.cells[idx].textContent.localeCompare(b.cells[idx].textContent))
-                   : (num ? bv - av : b.cells[idx].textContent.localeCompare(a.cells[idx].textContent));
-      });
-      th.dataset.asc = asc ? "1" : "0";
-      rows.forEach((r) => tbl.querySelector("tbody").appendChild(r));
-    }));
-  }
-  // Data explorer: live filter + CSV download.
-  const q = document.getElementById("q");
-  if (q) {
-    const rows = [...document.querySelectorAll("#dataTable tbody tr")];
-    q.addEventListener("input", () => {
-      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-      let n = 0;
-      rows.forEach((r) => {
-        const text = r.textContent.toLowerCase();
-        const hit = words.every((w) => text.includes(w));
-        r.style.display = hit ? "" : "none";
-        if (hit) n++;
-      });
-      document.getElementById("count").textContent = n;
-    });
-    document.getElementById("dl").addEventListener("click", () => {
-      const lines = [["Indikator", "Periode", "Nilai", "Satuan", "Sumber"]];
-      rows.filter((r) => r.style.display !== "none").forEach((r) =>
-        lines.push([...r.cells].map((c) => `"${c.textContent.replace(/"/g, '""')}"`)));
-      const blob = new Blob([lines.map((l) => l.join(";")).join("\n")], { type: "text/csv;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "nusastat-indikator-indonesia.csv";
-      a.click();
-      URL.revokeObjectURL(a.href);
-    });
+  const kepala = ["Indikator", "Periode", "Nilai", "Satuan", "Sumber"];
+  const isi = [kepala, ...terpilih].map((baris) =>
+    baris.map((sel) => `"${String(sel).replace(/"/g, '""')}"`).join(";")).join("\n");
+  const blob = new Blob([isi], { type: "text/csv;charset=utf-8" });
+  const tautan = document.createElement("a");
+  tautan.href = URL.createObjectURL(blob);
+  tautan.download = "nusastat-indikator-indonesia.csv";
+  tautan.click();
+  URL.revokeObjectURL(tautan.href);
+}
+
+// Tema terang/gelap, disimpan di penyimpanan lokal; bawaan terang.
+function terapkanTema(tema) {
+  document.documentElement.dataset.theme = tema;
+  tombolTema.textContent = tema === "dark" ? "Terang" : "Gelap";
+  try {
+    localStorage.setItem("nusastat-tema", tema);
+  } catch {
+    // Mode privat: tema tetap berlaku untuk sesi ini saja.
   }
 }
 
-// Theme toggle (persisted locally; default light).
-const themeBtn = document.getElementById("theme");
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  themeBtn.textContent = t === "dark" ? "☀️ Terang" : "🌙 Gelap";
-  try { localStorage.setItem("nusastat-theme", t); } catch { /* private mode */ }
+tombolTema.addEventListener("click", () => {
+  const berikut = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  terapkanTema(berikut);
+});
+
+try {
+  terapkanTema(localStorage.getItem("nusastat-tema") || "light");
+} catch {
+  terapkanTema("light");
 }
-themeBtn.addEventListener("click", () =>
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
-try { applyTheme(localStorage.getItem("nusastat-theme") || "light"); } catch { applyTheme("light"); }
 
-// Mobile nav toggle.
-document.getElementById("menu").addEventListener("click", () =>
-  document.querySelector("nav").classList.toggle("open"));
+// Menu hamburger untuk layar kecil.
+tombolBurger.addEventListener("click", () =>
+  navUtama.classList.toggle("buka"));
 
-document.querySelector("nav").innerHTML =
-  NAV.map(([r, label]) => `<a data-r="${r}" href="#/${r}">${label}</a>`).join("");
-
-window.addEventListener("hashchange", render);
-render();
+window.addEventListener("hashchange", tampilkan);
+tampilkan();
